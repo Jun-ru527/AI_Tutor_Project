@@ -830,6 +830,12 @@ def page_record() -> None:
                 elif level == "success":
                     st.caption(notice)
     else:
+        # Streamlit 上传框自带的大小上限文案是英文，这里把业务上的 5MB 限制
+        # 用中文常驻写在界面上，配合 T4 的超限提示（封版清单第 8 条）。
+        st.caption(
+            f"单张图片不超过 {MAX_UPLOAD_MB} MB，支持 PNG / JPG / JPEG；"
+            "超限或格式不符会跳过并提示。"
+        )
         uploads = st.file_uploader(
             "上传小票或支付截图（可一次选多张）",
             type=("png", "jpg", "jpeg"),
@@ -945,9 +951,17 @@ def page_record() -> None:
             )
             merchant = col_a.text_input("商户", value=bill["merchant"], key=f"merchant_{token}_{index}")
             note = col_b.text_input("备注（原话）", value=bill["note"], key=f"note_{token}_{index}")
-            # T7：只判「支出」且金额偏大，8000 的工资不触发
+            # T7：只判「支出」且金额偏大，8000 的工资不触发。
+            # 文案按来源分开：只有小票 OCR 才「有票可核对」，打字记账时
+            # 让用户核对小票会莫名其妙（11/29 队友验收反馈）。
             if bill_type == TYPE_EXPENSE and float(amount) > LARGE_EXPENSE_THRESHOLD:
-                st.warning(f"金额偏大（¥ {float(amount):,.2f}）：OCR 可能把 24.00 读成 2400，请核对小票。")
+                amount_label = f"¥ {float(amount):,.2f}"
+                if source_text == SOURCE_OCR:
+                    st.warning(f"金额偏大（{amount_label}）：OCR 可能把 24.00 读成 2400，请对照小票核对金额。")
+                elif source_text == SOURCE_DEMO:
+                    st.warning(f"金额偏大（{amount_label}）：演示数据，请确认金额是否符合预期。")
+                else:
+                    st.warning(f"金额偏大（{amount_label}）：请确认没有多写一个 0，或这确实是一笔大额支出。")
             edited.append(
                 {
                     "amount": float(amount),
