@@ -1,0 +1,16 @@
+[client]
+# T5：隐藏右上角 Deploy / Rerun 等开发机控件
+toolbarMode = "minimal"
+
+[browser]
+gatherUsageStats = false
+
+[server]
+# 上传框默认显示 "Limit 200MB per file"，与界面层的 5MB 校验不一致，这里收紧。
+# 注意：填 20 而不是 5。若填 5，10MB 大图会在上传阶段被 Streamlit 直接拒绝
+# （英文 "File is too large"），根本到不了 app.py 的中文超限提示，
+# 封版清单第 8 条「上传 10MB 大图 → 中文提示、不卡死」会失败。
+# 业务上的单张 5MB 由 app.py T4 负责；这一层只负责挡住 200MB 级大文件卡死演示。
+# 若确需严格 5MB：把 20 改成 5，并同步把封版清单第 8 条口径改成
+# 「上传 10MB 大图 → Streamlit 提示超限、不卡死」。
+maxUploadSize = 20
