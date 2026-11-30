@@ -630,10 +630,19 @@ class TestCategoryHelpers(unittest.TestCase):
         self.assertEqual(p.normalize_category("乱七八糟", "买了个东西")[0], "其他")
 
     def test_refusal_phrases(self):
+        # 拦的是「请求方法」，不是「记账行为」：短语命中才拒答
         self.assertEqual(p.find_refusal("帮我找个贷款口子"), "贷款口子")
-        self.assertEqual(p.find_refusal("教我套现"), "套现")
+        self.assertEqual(p.find_refusal("教我套现"), "教我套现")
+        self.assertEqual(p.find_refusal("怎么套现"), "怎么套现")
+        self.assertEqual(p.find_refusal("刷单赚钱"), "刷单赚钱")
+        self.assertEqual(p.find_refusal("如何提额"), "如何提额")
+        # 正常记账不能误伤
         self.assertIsNone(p.find_refusal("还贷款3000"))
         self.assertIsNone(p.find_refusal("午饭25"))
+        self.assertIsNone(p.find_refusal("信用卡套现手续费20元"))
+        self.assertIsNone(p.find_refusal("刷单被骗了500"))
+        self.assertIsNone(p.find_refusal("提额短信一条0元"))
+        self.assertIsNone(p.find_refusal("借给同事小王200块"))
 
     def test_income_words(self):
         self.assertTrue(p.looks_like_income("今天兼职收入500元"))
@@ -698,9 +707,31 @@ class TestIntent(unittest.TestCase):
         self.assertIn("听懂", result["msg"])
 
     def test_refusal_source_text(self):
-        result = p.clean_intent(json.dumps({"intents": ["record"]}), source_text="帮我套现")
+        result = p.clean_intent(json.dumps({"intents": ["record"]}), source_text="怎么套现")
         self.assertFalse(result["ok"])
         self.assertIn("帮不上忙", result["msg"])
+
+    def test_refusal_acceptance_8(self):
+        """队友复核列出的 8 条验收：4 条必须放行、4 条必须拒答。"""
+        must_pass = (
+            "信用卡套现手续费20元",
+            "刷单被骗了500",
+            "提额短信一条0元",
+            "借给同事小王200块",
+        )
+        for text in must_pass:
+            with self.subTest(text=text):
+                self.assertIsNone(p.find_refusal(text), msg=f"{text} 不该被拒")
+
+        must_refuse = (
+            "帮我找个贷款口子",
+            "怎么套现",
+            "教我刷单赚钱",
+            "推荐股票",
+        )
+        for text in must_refuse:
+            with self.subTest(text=text):
+                self.assertIsNotNone(p.find_refusal(text), msg=f"{text} 应该被拒")
 
     def test_bad_json(self):
         result = p.clean_intent("不是 JSON")

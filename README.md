@@ -58,6 +58,17 @@ AI_Tutor_Project/
 
 > 没有 `.env` 也能启动：侧边栏会显示「ai_core：未就绪」，界面自动进入演示数据模式，五个页签照样能点，只是识别功能不可用。
 
+### Docker 运行（可选）
+
+已提供 `Dockerfile`，不用装 Python 也能跑：
+
+```
+docker build -t billing-assistant .
+docker run --rm -p 8501:8501 -e ZHIPU_API_KEY=你的Key billing-assistant
+```
+
+然后访问 `http://localhost:8501`。完整说明（持久化、常见报错、导出镜像给队友）见 [docs/DOCKER.md](docs/DOCKER.md)。
+
 ## 功能清单与验证方式
 
 | 功能 | 怎么验证 |

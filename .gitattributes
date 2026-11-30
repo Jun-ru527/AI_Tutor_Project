@@ -1,0 +1,21 @@
+# 统一换行符：仓库里一律用 LF，避免 Windows 的 core.autocrlf 把文件转成 CRLF。
+# Dockerfile 必须是 LF，否则 docker build 可能报错（shebang、续行符 \" 会被破坏）。
+
+* text=auto eol=lf
+
+# Docker 相关文件：强制 LF，绝不能是 CRLF
+Dockerfile text eol=lf
+.dockerignore text eol=lf
+*.sh text eol=lf
+
+# Windows 批处理必须是 CRLF，否则双击可能不执行
+*.cmd text eol=crlf
+*.bat text eol=crlf
+
+# 二进制文件不做转换
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.db binary
+*.ico binary

@@ -1,0 +1,53 @@
+# 构建镜像时排除的文件（不进镜像上下文）
+
+# ---- 密钥：绝对不能进镜像 ----
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+secrets.toml
+.streamlit/secrets.toml
+
+# ---- 本地数据：账本和上传的票据不能打进镜像 ----
+ledger.db
+*.db
+*.db.bak*
+*.bak
+*.bak-*
+assets/uploads/
+
+# ---- Python 缓存 ----
+__pycache__/
+*.py[codz]
+*$py.class
+*.so
+*.egg-info/
+build/
+dist/
+
+# ---- 虚拟环境 ----
+.venv/
+venv/
+env/
+
+# ---- 版本控制与 IDE ----
+.git/
+.gitignore
+.idea/
+.vscode/
+
+# ---- 文档与测试产物 ----
+# docs/ 保留：README 里引用了 docs/screenshots/*.png，排除后容器内看 README 会 404
+*.md
+!README.md
+!PROMPT_MODULE.md
+!TESTING.md
+htmlcov/
+.coverage
+.pytest_cache/
+
+# ---- 系统垃圾 ----
+.DS_Store
+Thumbs.db
+*.log
