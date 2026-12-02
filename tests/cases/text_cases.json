@@ -483,7 +483,7 @@
         "is_bill": true,
         "type": "收入",
         "amount": 500,
-        "category": "其他",
+        "category": "兼职",
         "spent_at": "2026-11-14",
         "merchant": "",
         "note": ""
@@ -491,7 +491,7 @@
       "expected": {
         "ok": true,
         "amount": 500,
-        "category": "其他",
+        "category": "兼职",
         "type": "收入"
       }
     },
@@ -758,7 +758,7 @@
         "is_bill": true,
         "type": "收入",
         "amount": 8000,
-        "category": "其他",
+        "category": "工资",
         "spent_at": "2026-11-14",
         "merchant": "公司",
         "note": "工资"
@@ -766,7 +766,7 @@
       "expected": {
         "ok": true,
         "amount": 8000,
-        "category": "其他",
+        "category": "工资",
         "type": "收入"
       }
     },
@@ -777,7 +777,7 @@
         "is_bill": true,
         "type": "收入",
         "amount": 500,
-        "category": "其他",
+        "category": "兼职",
         "spent_at": "2026-11-14",
         "merchant": "",
         "note": "兼职"
@@ -785,7 +785,7 @@
       "expected": {
         "ok": true,
         "amount": 500,
-        "category": "其他",
+        "category": "兼职",
         "type": "收入"
       }
     },
