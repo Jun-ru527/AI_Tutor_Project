@@ -21,6 +21,7 @@ def _get_connection ():
 #若ledger.db文件不存在，则创建该文件并创建bills、budgets、ai_logs表。
 #正常返回True，异常返回False (可能数据库文件已损坏或被其他程序占用)
 def init_db ():
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
@@ -43,6 +44,11 @@ def init_db ():
             cursor.execute(
                 "ALTER TABLE bills ADD COLUMN is_demo INTEGER NOT NULL DEFAULT 0"
             )
+        # 老库补一列 created_at（记录时间戳），之前所有记录默认未知
+        if "created_at" not in cols:
+            cursor.execute(
+                "ALTER TABLE bills ADD COLUMN created_at TEXT NOT NULL DEFAULT ''"
+            )
         #创建budgets表
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS budgets (
@@ -62,12 +68,12 @@ def init_db ():
             )
         """)
         conn.commit()
-        conn.close()
         return True
-    except sqlite3.DatabaseError:
-        conn.close()
+    except Exception:
         return False
-
+    finally:
+        if conn is not None:
+            conn.close()
 
 #向表bills添加一条消费记录，格式为：
 # data={"amount":...,"category":...,"spent_at":...,"merchant":...,"note":...,"type":...}
@@ -81,7 +87,8 @@ def init_db ():
 def add_bill (data):
     row=dict(data)
     row.setdefault("is_demo",0)   # 没传就按手记算，演示数据由界面显式传 1
-
+    row["created_at"]=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    
     # 金额必须落在 (0, 100 万] 之内。
     # 界面上的 number_input 虽然限制了最小值，但函数本身也得守住：
     # 任何绕过界面的调用（批量导入、脚本、以后加的 API）都能写进 0 元、负数、
@@ -97,15 +104,31 @@ def add_bill (data):
     try:
         conn=_get_connection()
         cursor=conn.cursor()
+        
+        _row={k:row[k] for k in ("amount","category","spent_at","type")}
+        _row["created_at"]=(datetime.datetime.now()-datetime.timedelta(minutes=5)).strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute(
-            """INSERT INTO bills
-                (amount,category,spent_at,merchant,note,type,is_demo)
-                VALUES
-                (:amount,:category,:spent_at,:merchant,:note,:type,:is_demo)""",
-            row
+            """SELECT * FROM bills WHERE amount=:amount
+                                     AND category=:category
+                                     AND spent_at=:spent_at
+                                     AND type IS:type
+                                     AND created_at>=:created_at
+                                     LIMIT 1
+                """,
+            _row
         )
-        conn.commit()
-        return True
+        _row=cursor.fetchone()
+        if _row is None:
+            cursor.execute(
+                """INSERT INTO bills
+                    (amount,category,spent_at,merchant,note,type,is_demo,created_at)
+                    VALUES
+                    (:amount,:category,:spent_at,:merchant,:note,:type,:is_demo,:created_at)""",
+                row
+            )
+            conn.commit()
+            return True
+        return {"ok":False,"data":None,"msg":"这笔好像刚记过（5 分钟内同金额、分类、日期），确认一下再记"}
     except Exception:
         return False
     finally:
@@ -117,43 +140,47 @@ def add_bill (data):
 #正常返回[{"amount":...,"category":...,"spent_at":...,"merchant":...,"note":...,"type":...},...]，
 #异常返回None (可能数据库文件已损坏或被其他程序占用)
 def list_records (type):
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
         cursor.execute(
-            "SELECT*FROM bills WHERE type=? ORDER BY spent_at DESC,id DESC",
+            "SELECT * FROM bills WHERE type=? ORDER BY spent_at DESC,id DESC",
             [type]
         )
         rows=cursor.fetchall()
-        conn.commit()
-        conn.close()
         for i in range(len(rows)):
             rows[i]=dict(rows[i])
             rows[i].pop("id")
+            rows[i].pop("created_at")
         return rows
-    except:
-        conn.close()
-        return None
+    except Exception:
+        return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 #向表bills查询type类的所有消费记录并按照category类分类，格式为：
 # type：    收支类型（文字，如支付）    不为空可为None
 #正常返回[{"category":...,"amount":...},...]，
 #异常返回False (可能数据库文件已损坏或被其他程序占用)
 def sum_by_category (type):
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
         cursor.execute(
-            """SELECT category,SUM(amount) FROM bills WHERE type=?
+            """SELECT category,SUM(amount) AS amount FROM bills WHERE type=?
             GROUP BY category ORDER BY amount DESC""",
-            [type]
+            (type,)
         )
         rows=cursor.fetchall()
-        conn.close()
         return [dict(row) for row in rows]
-    except:
-        conn.close()
+    except Exception:
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 #向表budgets添加一条预算记录，格式为：
 # category：    分类    （文字）                不为空
@@ -161,6 +188,7 @@ def sum_by_category (type):
 # month：       月份    （文字，比如“2026-11”）  不为空
 #正常返回True，异常返回False (可能数据库文件已损坏或被其他程序占用)
 def set_budget (category,limit_amount,month):
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
@@ -169,11 +197,12 @@ def set_budget (category,limit_amount,month):
             (category,limit_amount,month)
         )
         conn.commit()
-        conn.close()
         return True
-    except:
-        conn.close()
+    except Exception:
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 #向表budgets查询一条预算记录，格式为：
 # category：    分类    （文字）                不为空
@@ -181,24 +210,26 @@ def set_budget (category,limit_amount,month):
 #正常返回{"ok":...,"data":...,"msg":...}，
 #异常返回False (可能数据库文件已损坏或被其他程序占用)
 def get_budget (category,month):
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
         cursor.execute(
-            "SELECT*FROM budgets WHERE category=? AND month=?",
+            "SELECT * FROM budgets WHERE category=? AND month=?",
             (category,month)
         )
-        try:
-            row=dict(cursor.fetchone())
+        row=cursor.fetchone()
+        if row is not None:
             row.pop('id')
             json={"ok":True,"data":row,"msg":"查询成功"}
-        except:
+        else:
             json={"ok":False,"data":None,"msg":"该分类本月未设置预算"}
-        conn.close()
         return json
-    except:
-        conn.close()
+    except Exception:
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 #向表ai_logs添加一条日志记录，格式为：
 # json={"ok":...,"data":{"raw_input":...,"ai_json":...,"created_at":...},"msg":...}
@@ -209,6 +240,7 @@ def get_budget (category,month):
 # msg：       日志      （日志）                  不为空
 #正常返回True，异常返回False (可能数据库文件已损坏或被其他程序占用)
 def log_ai (raw_input,ai_json):
+    conn=None
     try:
         conn=_get_connection()
         cursor=conn.cursor()
@@ -219,11 +251,12 @@ def log_ai (raw_input,ai_json):
             )
         )
         conn.commit()
-        conn.close()
         return True
-    except:
-        conn.close()
+    except Exception:
         return False
+    finally:
+        if conn is not None:
+            conn.close()
 
 
 # ---------------------------------------------------------------------------
@@ -301,12 +334,13 @@ def reset_demo_bills (bills):
         for bill in bills:
             row=dict(bill)
             row.setdefault("is_demo",1)      # 这一批全部标记成演示数据
+            row["created_at"]=datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
             rows.append(row)
         conn.executemany(
             """INSERT INTO bills
-                (amount,category,spent_at,merchant,note,type,is_demo)
+                (amount,category,spent_at,merchant,note,type,is_demo,created_at)
                 VALUES
-                (:amount,:category,:spent_at,:merchant,:note,:type,:is_demo)""",
+                (:amount,:category,:spent_at,:merchant,:note,:type,:is_demo,:created_at)""",
             rows
         )
         conn.execute("COMMIT")
