@@ -56,6 +56,13 @@ get_budget 的金额字段是 limit_amount 而非 amount。适配层均已兼容
   T6 草稿卡片显示「置信度 / 来源」，文字输入与小票 OCR 标签不同
   T7 单笔支出 > 5000 提示「金额偏大」，收入不触发
 
+亮点（12/02，只读洞察：零数据库改动 / 零模型调用 / 零新依赖）：
+  H1 每日可用额度：「本月还剩 X，剩 N 天，每天可用 Y」
+  H2 点某笔看「为什么」：账单卡片展开显示当时收到的原话 + AI 返回留痕
+  H3 本月洞察卡：环比 / 涨幅最大分类 / 预算预测 / 异常笔数 四行
+  统计月取「账本里最新有账单的月份」而非系统当前月，
+  避免演示数据停在历史月时整页空白；口径在页面上明确标注。
+
 运行方式
 --------
     pip install -r requirements.txt
@@ -153,6 +160,8 @@ DEMO_BILLS = [
 ]
 
 DEMO_BUDGETS = {
+    # 「总额」用于 H1 每日可用额度：预算 − 本月已支出，再按剩余天数平摊
+    ("总额", "2026-11"): 3000.0,
     ("餐饮", "2026-11"): 600.0,
     ("购物", "2026-11"): 300.0,
     ("交通", "2026-11"): 200.0,
@@ -1086,6 +1095,197 @@ def page_trend() -> None:
 
 
 # ---------------------------------------------------------------------------
+# 亮点 H1 / H3：只读洞察计算层
+# ---------------------------------------------------------------------------
+# 这一层只接收 DataFrame 与常量，不碰 st / db / ai_core，可脱离 Streamlit 单测。
+# 约束（12/02 分工）：零数据库改动、零模型调用、零新依赖。
+# 「本月」取账本中最新有账单的月份：内置演示数据停在 2026-11，
+# 若写死系统当前月（例如 12 月答辩），洞察页会整页为 0，亮点等于没做。
+
+_MONTH_RE = re.compile(r"^\d{4}-\d{2}$")
+
+
+def shift_month(month: str, delta: int) -> str:
+    """月份加减，返回 YYYY-MM；纯整数运算，不引新依赖。"""
+    year, mon = int(month[:4]), int(month[5:7])
+    total = year * 12 + (mon - 1) + delta
+    return f"{total // 12:04d}-{total % 12 + 1:02d}"
+
+
+def resolve_insight_month(frame, today=None) -> dict:
+    """确定洞察统计月与剩余天数。
+
+    当前月有数据：按今天算剩余天数；账本停在历史月：以该月最后一条
+    账单日期为进度基准，剩余天数 = 当月天数 − 基准日 + 1，并在界面标注，
+    不把历史数据伪装成实时。
+    """
+    today = today or date.today()
+    natural = today.strftime("%Y-%m")
+    months = []
+    if frame is not None and not frame.empty and "month" in frame.columns:
+        months = sorted(
+            m for m in frame["month"].dropna().astype(str).unique()
+            if _MONTH_RE.match(m)
+        )
+    month = months[-1] if months else natural
+    year, mon = int(month[:4]), int(month[5:7])
+    days_in_month = calendar.monthrange(year, mon)[1]
+    is_natural = month == natural
+
+    if is_natural:
+        elapsed = today.day
+        basis = f"今天 {today.isoformat()}"
+    else:
+        elapsed = 1
+        if frame is not None and not frame.empty and "month" in frame.columns:
+            sub = frame[frame["month"] == month]
+            if "spent_at" in sub.columns:
+                for raw in sub["spent_at"].astype(str):
+                    try:
+                        parsed = date.fromisoformat(raw[:10])
+                    except ValueError:
+                        continue
+                    if parsed.year == year and parsed.month == mon:
+                        elapsed = max(elapsed, parsed.day)
+        elapsed = min(elapsed, days_in_month)
+        basis = f"账本最新记录 {month}-{elapsed:02d}"
+
+    return {
+        "month": month,
+        "prev_month": shift_month(month, -1),
+        "days_in_month": days_in_month,
+        "days_left": max(1, days_in_month - elapsed + 1),
+        "elapsed": elapsed,
+        "is_natural": is_natural,
+        "basis": basis,
+    }
+
+
+def compute_daily_allowance(frame, month: str, days_left: int, budget_total) -> dict:
+    """H1：预算 − 本月已支出，再按剩余天数平摊。无预算时不编数字。"""
+    spent = 0.0
+    if frame is not None and not frame.empty:
+        mask = (frame["month"] == month) & (frame["type"] == TYPE_EXPENSE)
+        spent = float(frame.loc[mask, "amount"].sum())
+    if budget_total is None:
+        return {"budget": None, "spent": spent, "remaining": None,
+                "per_day": None, "days_left": days_left, "over": False}
+    budget = float(budget_total)
+    remaining = budget - spent
+    return {
+        "budget": budget,
+        "spent": spent,
+        "remaining": remaining,
+        "per_day": remaining / days_left if days_left > 0 else remaining,
+        "days_left": days_left,
+        "over": remaining < 0,
+    }
+
+
+def compute_insight_rows(frame, ctx: dict, budget_total) -> list[tuple[str, str, str]]:
+    """H3：四行洞察，返回 [(标题, 结论, 口径说明)]。全部 pandas 聚合。"""
+    month, prev_month = ctx["month"], ctx["prev_month"]
+    empty = frame is None or frame.empty
+    exp = frame[frame["type"] == TYPE_EXPENSE] if not empty else None
+    cur = exp[exp["month"] == month] if exp is not None else None
+    prev = exp[exp["month"] == prev_month] if exp is not None else None
+    cur_sum = float(cur["amount"].sum()) if cur is not None and not cur.empty else 0.0
+    prev_sum = float(prev["amount"].sum()) if prev is not None and not prev.empty else 0.0
+
+    # 1) 环比：本月支出 vs 上月支出
+    if prev_sum > 0:
+        pct = (cur_sum - prev_sum) / prev_sum * 100.0
+        mom = f"较上月 {pct:+.1f}%（¥ {prev_sum:,.2f} → ¥ {cur_sum:,.2f}）"
+    elif cur_sum > 0:
+        mom = f"上月无支出记录，本月 ¥ {cur_sum:,.2f}"
+    else:
+        mom = "本月与上月均无支出记录"
+    mom_hint = f"口径：{month} 与 {prev_month} 的支出合计（收入不计入）"
+
+    # 2) 涨幅最大分类：本月比上月多花的钱，取增量最大的分类
+    top = "暂无可比较的分类支出"
+    top_hint = f"口径：{month} 各分类支出 − {prev_month} 同分类支出"
+    if cur is not None and not cur.empty:
+        cur_by = cur.groupby("category")["amount"].sum()
+        prev_by = (prev.groupby("category")["amount"].sum()
+                   if prev is not None and not prev.empty
+                   else pd.Series(dtype=float))
+        aligned = prev_by.reindex(cur_by.index).fillna(0.0)
+        delta = (cur_by - aligned).sort_values(ascending=False)
+        if len(delta):
+            name = str(delta.index[0])
+            diff = float(delta.iloc[0])
+            this = float(cur_by.loc[name])
+            last = float(aligned.loc[name])
+            if diff > 0:
+                rate = f"（+{diff / last * 100:.0f}%）" if last > 0 else "（上月该类无支出）"
+                top = f"「{name}」比上月多花 ¥ {diff:,.2f}{rate}，本月合计 ¥ {this:,.2f}"
+            else:
+                top = f"各分类均未比上月多花；本月最高为「{cur_by.idxmax()}」¥ {float(cur_by.max()):,.2f}"
+
+    # 3) 预算预测：按已过天数的日均支出外推到月末
+    if budget_total is None:
+        forecast = "未设置预算，暂不预测（到「预算与提醒」设总额即可）"
+        forecast_hint = "口径：日均支出 × 当月天数；需要月预算才能给出超支结论"
+    elif ctx["elapsed"] > 0 and cur_sum > 0:
+        daily_avg = cur_sum / ctx["elapsed"]
+        projected = cur_sum + daily_avg * ctx["days_left"]
+        gap = projected - float(budget_total)
+        if gap > 0:
+            forecast = (f"按当前节奏，月末约 ¥ {projected:,.2f}，"
+                        f"预计超出预算 ¥ {gap:,.2f}，建议提前收紧")
+        else:
+            forecast = (f"按当前节奏，月末约 ¥ {projected:,.2f}，"
+                        f"预计仍在预算内，可余 ¥ {-gap:,.2f}")
+        forecast_hint = (f"口径：已花 ¥ {cur_sum:,.2f} + 日均 ¥ {daily_avg:,.2f} "
+                         f"× 剩余 {ctx['days_left']} 天，对比预算 ¥ {float(budget_total):,.2f}")
+    else:
+        forecast = "本月暂无支出，暂不外推"
+        forecast_hint = "口径：需要至少一笔本月支出才能估算日均"
+
+    # 4) 异常笔数：单笔支出超过本月单笔均值 2 倍
+    if cur is None or len(cur) < 2 or cur["amount"].mean() <= 0:
+        anomaly = "样本不足（本月支出少于 2 笔），暂不判定异常"
+        anomaly_hint = "口径：单笔支出 > 本月单笔均值 × 2"
+    else:
+        threshold = float(cur["amount"].mean()) * 2
+        odd = cur[cur["amount"] > threshold].sort_values("amount", ascending=False)
+        if odd.empty:
+            anomaly = "0 笔，本月支出分布平稳"
+        else:
+            biggest = odd.iloc[0]
+            anomaly = (f"{len(odd)} 笔，最大一笔 ¥ {float(biggest['amount']):,.2f}"
+                       f"（{html.escape(str(biggest['category']))}，"
+                       f"{html.escape(str(biggest['spent_at']))}）")
+        anomaly_hint = f"口径：单笔支出 > 本月单笔均值 × 2（¥ {threshold:,.2f}）；只是统计提示，不改动数据"
+
+    return [
+        ("环比", mom, mom_hint),
+        ("涨幅最大分类", top, top_hint),
+        ("预算预测", forecast, forecast_hint),
+        ("异常笔数", anomaly, anomaly_hint),
+    ]
+
+
+def find_ai_trace(note, logs) -> dict | None:
+    """H2：从 ai_logs 里找与这笔账单原话匹配的调用留痕。
+
+    logs 按 id 倒序（最新在前），首个匹配即最近一次。匹配不到返回 None，
+    绝不用别的调用的返回冒充这一笔 —— 演示数据没有留痕时就如实说明。
+    """
+    key = str(note or "").strip()
+    if not key or not logs:
+        return None
+    for item in logs:
+        if not isinstance(item, dict):
+            continue
+        raw = str(item.get("raw_input") or "").strip()
+        if raw and (raw == key or key in raw or raw in key):
+            return item
+    return None
+
+
+# ---------------------------------------------------------------------------
 # 页面：账单明细（卡片带收支类型标签 + 自然语言查账）
 # ---------------------------------------------------------------------------
 
@@ -1300,6 +1500,14 @@ def page_details() -> None:
         st.info("没有符合条件的账单。")
         return
 
+    # H2：AI 留痕只读一次，避免每张卡片都查库；演示模式不读库，
+    # 也不拿历史日志冒充演示账单（演示数据的 log_ai_call 本来就不写库）。
+    ok_trace, raw_trace, _ = (
+        (False, None, "") if is_demo()
+        else call_module(db, "get_ai_logs", 50, default=None)
+    )
+    ai_traces = raw_trace if isinstance(raw_trace, list) else []
+
     for _, row in filtered.head(50).iterrows():
         with st.container(border=True):
             c_left, c_mid, c_right = st.columns([2, 4, 2])
@@ -1313,6 +1521,28 @@ def page_details() -> None:
                 c_mid.caption(html.escape(str(row["note"])))
             sign = "+" if row["type"] == TYPE_INCOME else "-"
             c_right.markdown(f"### {sign} ¥ {float(row['amount']):,.2f}")
+
+            # H2 点某笔看「为什么」：原话 + 当时 AI 返回（不重新调用模型）
+            note_text = str(row.get("note") or "").strip()
+            with st.expander(f"为什么这样记？（{html.escape(str(row['spent_at']))}）"):
+                st.markdown("**当时收到的原话**")
+                st.code(note_text or "（这笔没有记录原话，可能是手动录入）", language="text")
+                trace = find_ai_trace(note_text, ai_traces)
+                if trace is not None:
+                    st.markdown("**当时 AI 返回**")
+                    st.code(str(trace.get("ai_json") or "（无返回内容）"), language="json")
+                    st.caption(f"来自 ai_logs 的调用留痕（{html.escape(str(trace.get('created_at') or ''))}）；"
+                               "只读本地记录，没有重新调用模型。")
+                elif is_demo():
+                    st.info("演示数据是内置示例账单，没有真实 AI 调用留痕；"
+                            "下面展示的是入库后的结构化结果，不是模型输出。")
+                    st.code(json.dumps({k: row.get(k) for k in BILL_FIELDS},
+                                       ensure_ascii=False, default=str, indent=2), language="json")
+                else:
+                    st.info("这笔没有匹配到 AI 调用留痕（可能是手动录入、OCR 文件名与原话不同，"
+                            "或记录已清空）。下方「AI 调用记录」面板可查看全部留痕。")
+                st.caption(f"界面判定：{html.escape(str(row['type']))} · "
+                           f"{html.escape(str(row['category']))} · ¥ {float(row['amount']):,.2f}")
 
     if len(filtered) > 50:
         st.caption(f"仅展示最近 50 笔，共 {len(filtered)} 笔。完整数据见下方表格。")
@@ -1404,6 +1634,83 @@ def page_budget() -> None:
             st.warning(f"{target} 已用掉 {ratio * 100:.0f}% 预算，接近上限。")
         else:
             st.caption(f"{target} 使用进度 {ratio * 100:.0f}%，状态正常。")
+
+
+# ---------------------------------------------------------------------------
+# 页面：本月洞察（H1 每日可用额度 + H3 本月洞察卡）
+# ---------------------------------------------------------------------------
+
+
+def month_total_budget(month: str):
+    """汇总月预算：优先「总额」，否则把已设置的分类预算相加；都没有返回 None。
+
+    只读 get_budget_value，不写库；未设置预算时返回 None，由页面给出引导，
+    绝不凭空编一个预算数字。
+    """
+    total = get_budget_value("总额", month)
+    if total is not None:
+        try:
+            return float(total), "「总额」预算"
+        except (TypeError, ValueError):
+            pass
+    parts = []
+    for cat in EXPENSE_CATEGORIES:
+        value = get_budget_value(cat, month)
+        if value is None:
+            continue
+        try:
+            parts.append(float(value))
+        except (TypeError, ValueError):
+            continue
+    if parts:
+        return sum(parts), f"{len(parts)} 个分类预算合计"
+    return None, "未设置预算"
+
+
+def page_insights() -> None:
+    st.subheader("本月洞察")
+    st.caption("只读计算：账单按月聚合 + 已有预算，不改数据库、不调用模型、不引入新依赖。")
+    frame, note = load_all_bills()
+    if note:
+        st.caption(note)
+    show_empty_hint(frame)
+
+    ctx = resolve_insight_month(frame)
+    if ctx["is_natural"]:
+        st.caption(f"统计月份 {ctx['month']}，进度基准 {ctx['basis']}。")
+    else:
+        st.info(f"账本最新数据是 {ctx['month']}，系统当前月是 {date.today().strftime('%Y-%m')}。"
+                "为避免整页空白，下面按账本最新月份统计；剩余天数以账本最新记录为基准，"
+                "不是实时剩余天数。真实记入本月账单后会自动切回实时口径。")
+
+    budget_total, budget_origin = month_total_budget(ctx["month"])
+    allowance = compute_daily_allowance(frame, ctx["month"], ctx["days_left"], budget_total)
+
+    st.markdown("**每日可用额度**")
+    if budget_total is None:
+        st.info(f"{ctx['month']} 还没有设置预算。到「预算与提醒」页设一个「总额」预算，"
+                "这里就会算出「本月还剩 X，剩 N 天，每天可用 Y」。")
+    else:
+        c1, c2, c3 = st.columns(3)
+        c1.metric("本月还剩", f"¥ {allowance['remaining']:,.2f}")
+        c2.metric("剩余天数", f"{ctx['days_left']} 天")
+        c3.metric("每天可用", f"¥ {allowance['per_day']:,.2f}")
+        if allowance["over"]:
+            st.error(f"本月已超支 ¥ {-allowance['remaining']:,.2f}"
+                     f"（{budget_origin} ¥ {budget_total:,.2f}，已花 ¥ {allowance['spent']:,.2f}），"
+                     "建议先压缩非必要支出。")
+        else:
+            st.success(f"本月还剩 ¥ {allowance['remaining']:,.2f}，剩 {ctx['days_left']} 天，"
+                       f"每天可用 ¥ {allowance['per_day']:,.2f}。")
+        st.caption(f"口径：{budget_origin} ¥ {budget_total:,.2f} − 本月已支出 "
+                   f"¥ {allowance['spent']:,.2f}，再除以剩余 {ctx['days_left']} 天"
+                   f"（{ctx['basis']}）。")
+
+    st.divider()
+    st.markdown("**本月洞察卡**")
+    for label, text, hint in compute_insight_rows(frame, ctx, budget_total):
+        st.markdown(f"**{label}**　{text}")
+        st.caption(hint)
 
 
 # ---------------------------------------------------------------------------
@@ -1529,7 +1836,7 @@ def main() -> None:
         st.caption("启动命令：streamlit run app.py")
         st.caption("API Key 放在本地 .env（ZHIPU_API_KEY），切勿提交进仓库。")
 
-    tabs = st.tabs(["记一笔", "分类统计", "月度趋势", "账单明细", "预算与提醒"])
+    tabs = st.tabs(["记一笔", "分类统计", "月度趋势", "账单明细", "预算与提醒", "本月洞察"])
     with tabs[0]:
         page_record()
     with tabs[1]:
@@ -1540,6 +1847,8 @@ def main() -> None:
         page_details()
     with tabs[4]:
         page_budget()
+    with tabs[5]:
+        page_insights()
 
 
 if __name__ == "__main__":
