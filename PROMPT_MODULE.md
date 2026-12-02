@@ -340,7 +340,16 @@ python tools/prompt_eval.py               # 真实模型（需要 Key）
 
 - `--dry-run`：20/20 Prompt 构造成功；
 - `--offline`：20/20 规则自检通过（**这只是回放理想输出，不是模型能力**）；
-- 真实模型通过率：**尚未执行，没有 API Key**。README 里要写的「提示词通过率」需要拿到 Key 后跑一次，报告会写到 `reports/prompt_eval_*.json`。
+- 真实模型通过率：**20/20（100%）**。2026-12-02 用智谱 `glm-4-flash` 实测，报告见 `reports/prompt_eval_20261202_120814.json`。运行方式：
+
+```bash
+set OPENAI_API_KEY=<你的智谱Key>
+set OPENAI_BASE_URL=https://open.bigmodel.cn/api/paas/v4
+set OPENAI_MODEL=glm-4-flash
+python tools/prompt_eval.py
+```
+
+> 注意：`tools/prompt_eval.py` 默认走 OpenAI 官方地址，测智谱必须显式指定 `OPENAI_BASE_URL` 和 `OPENAI_MODEL`。
 
 ---
 
