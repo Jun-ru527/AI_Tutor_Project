@@ -229,3 +229,6 @@ assets/uploads/
 *.bak
 *.bak-*
 __pycache__/
+
+# 提示词评测报告（每次跑都会生成，含模型原始返回，不进仓库）
+reports/
