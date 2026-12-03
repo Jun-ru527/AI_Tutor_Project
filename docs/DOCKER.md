@@ -222,13 +222,68 @@ Uvicorn server started on 0.0.0.0:8501
   Detected WSL. Using poll-based file watching for better compatibility.
 ```
 
-### 10.7 注意事项
+### 10.7 WSL 下的容器稳定性问题（已定位并解决）
+
+**现象**：容器启动后显示 `Up ... (healthy)`，但把终端命令断开、等 30—60 秒再查，
+容器变成 `Exited (0)`，日志最后一行是 `Stopping...`（Streamlit 收到 SIGTERM 的正常反应）。
+
+**定位过程**（以下均为实测）：
+
+| 测试 | 结果 |
+| --- | --- |
+| 同一段脚本里持续轮询 120 秒 | 容器全程 `running/healthy`，不退出 |
+| 命令结束、连接断开 30 秒后再查 | `Exited (0)` |
+| 同时检查 WSL 本身 | `up 8 minutes`，**没有休眠** |
+| 加 `--init`（tini 作 PID 1） | 仍会退出，不是 PID 1 的问题 |
+
+结论：**不是 WSL 空闲休眠，也不是镜像或信号转发的问题**——
+是 `docker run -d` 启动的容器，其生命周期仍挂在发起命令的那个会话上，
+会话一结束，容器就被连带停止。
+
+**解决办法：让启动命令完全脱离会话。**
+
+方式一（推荐，`docker create` + `docker start`）：
+
+```bash
+docker create --init --name acc --env-file .env -p 8501:8501 billing-assistant:v1
+docker start acc
+```
+
+方式二（`setsid` 脱离会话）：
+
+```bash
+setsid nohup docker run --init --name acc --env-file .env -p 8501:8501 \
+    billing-assistant:v1 </dev/null >/tmp/acc.log 2>&1 &
+disown
+```
+
+**验证结果**（用上述方式启动后，断开连接再等 2 分钟）：
+
+```console
+$ uptime -p
+up 11 minutes
+
+$ docker ps
+acc2  Up 2 minutes (healthy)
+acc   Up 2 minutes (healthy)
+
+$ curl -i http://localhost:8501/_stcore/health
+HTTP 200 ok
+```
+
+容器稳定运行，端口可访问。
+
+**建议**：在 WSL2 里启动容器时，统一使用第 10.2 节之外的「`docker create` + `docker start`」两条命令，
+而不是直接 `docker run -d`，可避免会话断开导致容器被停。
+
+### 10.8 其他注意事项
 
 - **构建依据**：`Dockerfile` 为仓库 main 分支版本（`FROM python:3.13-slim`，非 root `appuser`，含 `HEALTHCHECK`）。
   早期分支里曾有一份 `python:3.12-slim` 的版本，已废弃，不作为基线。
-- **运行环境**：WSL2 空闲约 60 秒会休眠，休眠时容器随之停止。这是 WSL 的行为，不是镜像问题。
-  需要长时间运行时，先建 `.wslconfig` 关闭休眠（见第 9 节），或保持一个终端占用 WSL。
 - **端口占用**：若宿主机 8501 已被本地 Streamlit 进程占用，容器会启动失败。
   先确认 `docker ps` 无旧容器、宿主机端口空闲；也可改用 `-p 8502:8501`。
 - **健康检查不等于 AI 可用**：`healthy` 只说明 Streamlit 端口在响应。
   要确认 Key 生效，需打开页面看侧边栏是否显示 `ai_core:已加载`（见第 7 节）。
+- **`.wslconfig` 建议**：在 `C:\Users\<用户名>\.wslconfig` 中设置
+  `[wsl2]` 段下 `vmIdleTimeout=-1`，可避免 WSL 因空闲挂起（虽然本项目的退出问题不是这个原因，
+  但长时间不用时仍建议关掉，减少意外）。
