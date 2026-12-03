@@ -42,8 +42,8 @@ import re
 from datetime import date, datetime, timedelta, timezone as _timezone
 from typing import Any, Dict, Iterable, List, Optional, Sequence, Tuple
 
-__version__ = "2.3.3"
-PROMPT_VERSION = "2.3.3"
+__version__ = "2.4.0"
+PROMPT_VERSION = "2.4.0"
 
 DEFAULT_TIMEZONE = "Asia/Shanghai"
 
@@ -61,6 +61,16 @@ FIELDS: Tuple[str, ...] = (
 )
 
 CATEGORIES: Tuple[str, ...] = ("餐饮", "交通", "购物", "居住", "娱乐", "医疗", "其他")
+
+# 收入分类（11/15 群里和佳欣对齐）：支出用上面七类，收入用自己的五类。
+# 两套并存，不是把七类扩成十二类——校验时按 type 选对应的那套。
+INCOME_CATEGORIES: Tuple[str, ...] = ("工资", "兼职", "红包", "理财", "其他")
+
+# 某个 type 下允许的全部类别
+CATEGORIES_BY_TYPE: Dict[str, Tuple[str, ...]] = {
+    "支出": CATEGORIES,
+    "收入": INCOME_CATEGORIES,
+}
 
 # 收支类型：团队 11/15 新增的第 6 个字段，存中文「支出」/「收入」。
 # 统计时必须按它过滤：问「花了多少」只算支出，问「赚了多少」只算收入。
@@ -838,6 +848,51 @@ def amount_grounding(text: str, amount: float) -> str:
 # =============================================================================
 
 
+# 收入分类同义词：模型没给或给错时，用关键词兜底到这五个之一。
+INCOME_CATEGORY_SYNONYMS: Dict[str, Tuple[str, ...]] = {
+    "工资": ("工资", "薪水", "月薪", "薪金", "年薪", "发工资", "奖金", "年终奖", "绩效"),
+    "兼职": ("兼职", "外包", "副业", "接单", "稿费", "私活", "日结"),
+    "红包": ("红包", "收到红包", "压岁钱", "礼金"),
+    "理财": ("理财", "收益", "基金", "股票", "利息收入", "分红", "存款利息", "余额宝"),
+    "其他": ("退款", "转账收款", "报销", "收款", "收入", "到账"),
+}
+
+
+def classify_income_category(value: Any = None, text: Optional[str] = None) -> str:
+    """把收入类别规范成「工资 / 兼职 / 红包 / 理财 / 其他」之一。
+
+    判定顺序：
+    1. 模型给的具体类别（非「其他」）本身在五类里 → 直接用；
+    2. 模型给了别名（薪金、外包、基金…）→ 映射成标准值；
+    3. 用原话关键词兜底（模型常把工资/兼职一律塞进「其他」，这里升级成具体类别）；
+    4. 仍判不出 → 「其他」。
+
+    注意：模型给的「其他」不作为最终结果，要先看原话能不能判得更具体。
+    """
+    allowed = INCOME_CATEGORIES
+    if isinstance(value, str):
+        key = value.strip()
+        # 只有具体类别才直接采信；「其他」留到后面用原话再试一次
+        if key in allowed and key != "其他":
+            return key
+        for category, synonyms in INCOME_CATEGORY_SYNONYMS.items():
+            if category == "其他":
+                continue
+            if key and (key in synonyms or key == category):
+                return category
+
+    haystack = f"{value or ''} {text or ''}"
+    best = None
+    best_score = 0
+    for category, synonyms in INCOME_CATEGORY_SYNONYMS.items():
+        if category == "其他":
+            continue
+        score = sum(1 for word in synonyms if word and word in haystack)
+        if score > best_score:
+            best, best_score = category, score
+    return best or "其他"
+
+
 def classify_category(text: str) -> Optional[str]:
     """用七类同义词兜底分类；无命中返回 None。"""
     if not isinstance(text, str) or not text.strip():
@@ -1055,7 +1110,7 @@ def _unwrap_payload(payload: Dict[str, Any]) -> Dict[str, Any]:
 # =============================================================================
 
 _CATEGORY_HELP = """\
-# 七类及常见说法（只能从这七类里选）
+# 支出七类及常见说法（type="支出" 时只能从这七类里选）
 - 餐饮：吃饭、早/午/晚饭、外卖、火锅、烧烤、奶茶、咖啡、餐厅、食堂、买菜、水果、零食、面包、包子
 - 交通：打车、滴滴、出租车、地铁、公交、高铁、火车、机票、加油、停车、单车、过路费
 - 购物：衣服、鞋、淘宝、京东、超市、日用品、化妆品、数码、耳机、手机、电脑
@@ -1094,8 +1149,12 @@ _TEXT_SYSTEM = """\
    - 金额不明确时填 null，绝不取近似值：「几十块」「三四十」「一百来块」「万把块」「小两百」「两百多」「大概一百」「一千左右」都算不明确。
    - 每个对象的金额都必须是用户原话里出现过的数字，不要自己相加或拆分。
    - 识别不出来就填 null，**不许填 0**。
-4. category：七选一，只能填 餐饮 / 交通 / 购物 / 居住 / 娱乐 / 医疗 / 其他。无法判断时填「其他」，不要硬猜。
-   - 收入也可以用这七类，比如工资、兼职通常归「其他」。
+4. category：按 type 选对应的那一套，不能混用。
+   - 如果是支出，分类只能是：餐饮、交通、购物、居住、娱乐、医疗、其他。
+   - 如果是收入，分类只能是：工资、兼职、红包、理财、其他。
+   - 判断不出具体分类就填「其他」，不要硬猜。
+   - 例：「午饭25」→ 支出/餐饮；「发工资8000」→ 收入/工资；「收到朋友红包200」→ 收入/红包；
+     「兼职赚了500」→ 收入/兼职；「基金赚了300」→ 收入/理财。
 5. spent_at：交易发生的日期，格式必须是 YYYY-MM-DD。
    - 「今天」按上下文里的今天；「昨天」「前天」「昨晚」按上下文换算。
    - 用户没提日期时，填上下文的今天。
@@ -1133,12 +1192,12 @@ _TEXT_EXAMPLES = """\
 # 示例 3（收入）
 用户输入：<<<10月6日发工资8000>>>
 输出：
-[{"is_bill":true,"type":"收入","amount":8000.0,"category":"其他","spent_at":"2026-10-06","merchant":"公司","note":"工资","confidence":0.95}]
+[{"is_bill":true,"type":"收入","amount":8000.0,"category":"工资","spent_at":"2026-10-06","merchant":"公司","note":"工资","confidence":0.95}]
 
 # 示例 4（支出和收入混在一句里）
 用户输入：<<<昨天兼职收入500，打车花32>>>
 输出：
-[{"is_bill":true,"type":"收入","amount":500.0,"category":"其他","spent_at":"2026-10-05","merchant":"","note":"兼职","confidence":0.95},{"is_bill":true,"type":"支出","amount":32.0,"category":"交通","spent_at":"2026-10-05","merchant":"","note":"打车","confidence":0.95}]
+[{"is_bill":true,"type":"收入","amount":500.0,"category":"兼职","spent_at":"2026-10-05","merchant":"","note":"兼职","confidence":0.95},{"is_bill":true,"type":"支出","amount":32.0,"category":"交通","spent_at":"2026-10-05","merchant":"","note":"打车","confidence":0.95}]
 
 # 示例 5（「一共/合计」的总额不单独算一笔）
 用户输入：<<<10月6日午饭25加奶茶15，一共40>>>
@@ -1180,7 +1239,9 @@ _IMAGE_SYSTEM = """\
 1. amount 取「实付金额 / 合计」，不是原价、不是优惠金额；看不清就填 null，不许填 0，不许猜。
 2. spent_at 取小票上的交易日期，格式 YYYY-MM-DD；看不清就按上下文今天。
 3. merchant 取小票上的商户名；看不清就填空字符串 ""，不要编造。
-4. category 七选一：餐饮 / 交通 / 购物 / 居住 / 娱乐 / 医疗 / 其他；多件商品按金额最大的一类。
+4. category 按 type 选对应那套，不能混用：
+   - 支出：餐饮 / 交通 / 购物 / 居住 / 娱乐 / 医疗 / 其他；多件商品按金额最大的一类。
+   - 收入（收款/到账截图）：工资 / 兼职 / 红包 / 理财 / 其他；判断不出填「其他」。
 5. note 可以写商品摘要（如「3 件商品」）或「小票合计与实付不一致」。
 6. 图片不是小票/支付凭证时，is_bill 填 false。
 7. type 只能是「支出」或「收入」：付款成功、消费、订单、小票 → "支出"；收款、到账、退款、转入 → "收入"；无法判断填 "支出"，并在 note 里写「收支类型不明确」。
@@ -1684,10 +1745,24 @@ def _clean_record(
             # 模型漏写了 type：多笔时一律提醒；单笔时只有判成「收入」才提醒
             type_msg = f"没看到收支类型，先按「{record_type}」记录，请确认。"
 
-    # 先算出类别 / 日期 / 商户 / 备注，缺金额时也能回填草稿
+    # 类别：按 type 选对应那套（支出七类 / 收入五类），混用的值视为非法。
     category_msg = ""
     raw_category = payload.get("category")
-    if isinstance(raw_category, str) and raw_category.strip() in CATEGORIES:
+    allowed = CATEGORIES_BY_TYPE.get(record_type, CATEGORIES)
+    raw_ok = isinstance(raw_category, str) and raw_category.strip() in allowed
+    if record_type == TYPE_INCOME:
+        # 收入：即使模型给了「其他」，也用关键词再细分一次——模型常把工资/兼职
+        # 一律塞进「其他」，按原话能判出更具体的就升级（工资/兼职/红包/理财）。
+        refined = classify_income_category(raw_category, text)
+        if raw_ok and raw_category.strip() != "其他":
+            category = raw_category.strip()
+        elif raw_ok and refined == "其他":
+            category = "其他"
+        else:
+            category = refined
+            if category != (raw_category.strip() if isinstance(raw_category, str) else ""):
+                category_msg = f"类别先归为「{category}」，可以手动改。"
+    elif raw_ok:
         category = raw_category.strip()
     else:
         category, _ = normalize_category(raw_category, text)

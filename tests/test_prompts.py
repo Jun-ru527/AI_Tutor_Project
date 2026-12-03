@@ -568,7 +568,7 @@ class TestTextMessages(unittest.TestCase):
             self.assertIn(field, system)
         for category in p.CATEGORIES:
             self.assertIn(category, system)
-        self.assertIn("只能填 餐饮 / 交通 / 购物 / 居住 / 娱乐 / 医疗 / 其他", system)
+        self.assertIn("如果是支出，分类只能是：餐饮、交通、购物、居住、娱乐、医疗、其他", system)
         self.assertIn("2026-11-14", user)
         self.assertIn("昨天晚上吃火锅花了128元", user)
         self.assertIn("is_bill", system)
@@ -674,6 +674,64 @@ class TestCategoryHelpers(unittest.TestCase):
         self.assertFalse(p.looks_like_income("还信用卡利息50"))
         self.assertFalse(p.looks_like_income("报销前先垫付打车32"))
         self.assertFalse(p.looks_like_income("快递费到账12"))
+
+    def test_income_categories(self):
+        """11/15 和佳欣对齐：支出七类，收入五类（工资/兼职/红包/理财/其他）。"""
+        self.assertEqual(p.CATEGORIES_BY_TYPE["支出"], p.CATEGORIES)
+        self.assertEqual(p.CATEGORIES_BY_TYPE["收入"], p.INCOME_CATEGORIES)
+        self.assertEqual(p.INCOME_CATEGORIES, ("工资", "兼职", "红包", "理财", "其他"))
+        # 两套不重叠，避免混用
+        self.assertFalse(set(p.CATEGORIES) & set(p.INCOME_CATEGORIES) - {"其他"})
+
+    def test_classify_income_category(self):
+        """模型常把收入一律塞进「其他」，要靠原话升级成具体类别。"""
+        cases = (
+            ("发工资8000", "工资"),
+            ("奖金2000", "工资"),
+            ("兼职赚了500", "兼职"),
+            ("稿费300", "兼职"),
+            ("收到朋友红包200", "红包"),
+            ("压岁钱500", "红包"),
+            ("基金赚了300", "理财"),
+            ("余额宝收益20", "理财"),
+            ("退款50", "其他"),
+            ("转账收款100", "其他"),
+        )
+        for text, expect in cases:
+            with self.subTest(text=text):
+                self.assertEqual(p.classify_income_category("其他", text), expect)
+
+    def test_income_category_cleaning(self):
+        """clean_many 里按 type 校验：收入必须落在五类内，混用要纠正。"""
+        base = {
+            "is_bill": True,
+            "amount": 100,
+            "spent_at": "2026-11-14",
+            "merchant": "",
+            "note": "",
+            "type": "收入",
+        }
+        # 模型给「其他」，按原话升级
+        result = p.clean_many(
+            json.dumps([dict(base, amount=8000, category="其他")]),
+            source_text="发工资8000",
+        )
+        self.assertEqual(result["data"][0]["category"], "工资")
+
+        # 模型把支出类别「餐饮」给了收入，要纠正成收入类别
+        result = p.clean_many(
+            json.dumps([dict(base, amount=8000, category="餐饮")]),
+            source_text="发工资8000",
+        )
+        self.assertEqual(result["data"][0]["category"], "工资")
+
+        # 支出给了收入类别「工资」，要纠正回支出类别
+        expense = dict(base, type="支出", category="工资")
+        result = p.clean_many(
+            json.dumps([expense]),
+            source_text="午饭25",
+        )
+        self.assertEqual(result["data"][0]["category"], "餐饮")
 
 
 class TestIntent(unittest.TestCase):
