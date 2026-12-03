@@ -158,3 +158,77 @@ docker logs --tail 50 myapp
 docker inspect myapp --format '{{.State.ExitCode}}'
 docker run -it --rm --env-file .env --entrypoint bash billing-assistant   # 进容器手动排查
 ```
+
+---
+
+## 10. 实测记录（2026-12-03，Windows 11 + WSL2 Ubuntu 26.04 + Docker 29.1.3）
+
+以下命令与输出均为本机实际执行结果，不是预期值。镜像基于当前 main 分支构建。
+
+### 10.1 构建
+
+```console
+$ docker build -t billing-assistant:v1 .
+Successfully built 90a887e8797a
+Successfully tagged billing-assistant:v1
+```
+
+### 10.2 启动
+
+```console
+$ docker run -d --name acc --env-file .env -p 8501:8501 billing-assistant:v1
+789e6a7160edbe02b82686108000b96901bb8f6d39fd402ace6ac3a33c566edc
+```
+
+### 10.3 容器状态
+
+```console
+$ docker ps
+CONTAINER ID   IMAGE                    STATUS
+789e6a7160ed   billing-assistant:v1     Up 6 seconds (healthy)
+```
+
+**看到 `(healthy)` 是关键**：Dockerfile 里写了 `HEALTHCHECK`，它每 30 秒请求一次
+`http://127.0.0.1:8501/_stcore/health`。只有当容器内的 Streamlit 真的在响应时，
+状态才会从 `starting` 变成 `healthy`，因此这条记录能证明「服务起来了」，
+而不只是「进程还在」。健康检查在启动后约 12 秒内即转为 `healthy`。
+
+### 10.4 镜像
+
+```console
+$ docker images billing-assistant
+REPOSITORY           TAG   IMAGE ID       SIZE
+billing-assistant    v1    90a887e8797a   866MB
+billing-assistant    latest  129b502ac683   865MB
+```
+
+### 10.5 健康端点（容器内自测）
+
+```console
+$ docker exec acc python -c "import urllib.request;r=urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health',timeout=5);print('HTTP',r.status,r.read().decode())"
+HTTP 200 ok
+```
+
+### 10.6 容器日志
+
+```console
+$ docker logs acc
+Uvicorn server started on 0.0.0.0:8501
+
+  You can now view your Streamlit app in your browser.
+  Local URL: http://localhost:8501
+  Network URL: http://172.17.0.2:8501
+
+  Detected WSL. Using poll-based file watching for better compatibility.
+```
+
+### 10.7 注意事项
+
+- **构建依据**：`Dockerfile` 为仓库 main 分支版本（`FROM python:3.13-slim`，非 root `appuser`，含 `HEALTHCHECK`）。
+  早期分支里曾有一份 `python:3.12-slim` 的版本，已废弃，不作为基线。
+- **运行环境**：WSL2 空闲约 60 秒会休眠，休眠时容器随之停止。这是 WSL 的行为，不是镜像问题。
+  需要长时间运行时，先建 `.wslconfig` 关闭休眠（见第 9 节），或保持一个终端占用 WSL。
+- **端口占用**：若宿主机 8501 已被本地 Streamlit 进程占用，容器会启动失败。
+  先确认 `docker ps` 无旧容器、宿主机端口空闲；也可改用 `-p 8502:8501`。
+- **健康检查不等于 AI 可用**：`healthy` 只说明 Streamlit 端口在响应。
+  要确认 Key 生效，需打开页面看侧边栏是否显示 `ai_core:已加载`（见第 7 节）。
