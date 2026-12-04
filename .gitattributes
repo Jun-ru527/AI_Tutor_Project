@@ -1,0 +1,5 @@
+# Windows 批处理必须是 CRLF：
+# 若以 LF 检出，cmd.exe 解析多行脚本会失败——表现就是"双击没反应、黑窗口一闪就退"。
+# 2026-12-04 换机器验收时踩过一次（启动.cmd 被写成了 LF）。
+*.cmd text eol=crlf
+*.bat text eol=crlf

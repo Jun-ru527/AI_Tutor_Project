@@ -828,7 +828,9 @@ def page_record() -> None:
                 set_pending(demo_parse(text), "演示模式：使用内置解析器生成示例草稿（非真实 AI 结果）",
                             source=SOURCE_DEMO)
             else:
-                ok, data, msg = call_module(ai_core, "parse_text", text, default=None)
+                # 模型是一次性返回的，中间没有可上报的进度，所以给「等待提示」而不是假百分比
+                with st.spinner("AI 正在解析这句话，通常 2–5 秒…"):
+                    ok, data, msg = call_module(ai_core, "parse_text", text, default=None)
                 bills, level, notice = bills_from_ai_result(ok, data, msg)
                 log_ai_call(text, data if ok else (msg or "解析失败"), bool(ok and bills))
                 set_pending(bills, "", source=SOURCE_TEXT)
@@ -897,9 +899,14 @@ def page_record() -> None:
             else:
                 collected: list[dict] = []
                 failed: list[str] = []
-                for file in uploads:
+                progress = st.progress(0.0, text="准备识别…") if len(uploads) > 1 else None
+                for index, file in enumerate(uploads, start=1):
+                    if progress is not None:
+                        progress.progress((index - 1) / len(uploads),
+                                          text=f"正在识别第 {index}/{len(uploads)} 张：{file.name}")
                     image_path = save_uploaded_file(file)
-                    ok, data, msg = call_module(ai_core, "parse_image", image_path, default=None)
+                    with st.spinner(f"AI 正在识别小票，通常 3–8 秒…（{index}/{len(uploads)}）"):
+                        ok, data, msg = call_module(ai_core, "parse_image", image_path, default=None)
                     ok_call = bool(ok and data is not None)
                     log_ai_call(file.name, data if ok_call else (msg or "识别失败"), ok_call)
                     parsed, level, parsed_notice = bills_from_ai_result(ok, data, msg)
@@ -910,6 +917,8 @@ def page_record() -> None:
                 notice = f"识别成功，共 {len(collected)} 笔" if collected else "识别失败"
                 if failed:
                     notice += "；失败 " + "；".join(failed[:2])
+                if progress is not None:
+                    progress.empty()
                 set_pending(collected, notice, source=SOURCE_OCR)
 
     notice = st.session_state.get("parse_notice", "")
