@@ -14,3 +14,57 @@ gatherUsageStats = false
 # 若确需严格 5MB：把 20 改成 5，并同步把封版清单第 8 条口径改成
 # 「上传 10MB 大图 → Streamlit 提示超限、不卡死」。
 maxUploadSize = 20
+
+# ---------------------------------------------------------------------------
+# 外观层：只换「皮」，不动任何页面内容与逻辑。
+# 色板取自答辩 PPT 模板「蓝白简约风」：深蓝做主色，浅蓝灰做底，标题深藏青。
+# 全部走 Streamlit 原生主题项，不注入 CSS，改完重启浏览器即可生效。
+# 想换回红色版：把下面几个色号改回 #A3152A / #FFFFFF / #F7F4F2 / #1F1F1F / #E6DFDA。
+# ---------------------------------------------------------------------------
+[theme]
+base = "light"
+# 主色：模板里「01」「产品介绍」那种深蓝
+primaryColor = "#5B82BC"
+# 底色：模板背景是很淡的蓝白，不是纯白
+backgroundColor = "#FAFCFF"
+# 控件 / 卡片底色：比背景深一档的浅蓝灰
+secondaryBackgroundColor = "#EFF5FD"
+textColor = "#2C3E5C"
+linkColor = "#4F75B3"
+linkUnderline = false
+borderColor = "#E3EDFB"
+
+# 字体：优先系统自带，不依赖外网字体（离线演示不会变宋体）
+font = "Microsoft YaHei, PingFang SC, Hiragino Sans GB, sans-serif"
+headingFont = "Microsoft YaHei, PingFang SC, sans-serif"
+baseFontSize = 16
+# 标题略收一点，页面上方更紧凑
+headingFontSizes = ["1.9rem", "1.5rem", "1.25rem", "1.15rem", "1.05rem", "1rem"]
+headingFontWeights = [700, 650, 600, 600, 600, 600]
+# 指标数字放大，本月支出这类关键数一眼能看到
+metricValueFontSize = "2.1rem"
+metricValueFontWeight = 700
+
+# 圆角与间距：卡片更圆一点、页面上边距收紧，接近现代 App 的观感
+baseRadius = "1rem"
+buttonRadius = "0.75rem"
+paddingTop = "2rem"
+paddingBottom = "3rem"
+showWidgetBorder = true
+showSidebarBorder = false
+
+# 图表配色：与模板同一色系（深蓝 → 中蓝 → 浅蓝 → 淡紫），六个页签图表风格统一
+chartCategoricalColors = [
+    "#2F4E80", "#4F75B3", "#6E93C9", "#8FB3E0", "#A9C6EA",
+    "#5E6B8C", "#7FA3D6", "#94A9C9", "#B8CDEC", "#3D5F94",
+]
+
+# 侧边栏：纯白底 + 淡蓝分隔，和主区的浅蓝灰拉开层次
+[theme.sidebar]
+backgroundColor = "#FFFFFF"
+secondaryBackgroundColor = "#F6FAFE"
+textColor = "#2C3E5C"
+borderColor = "#EAF1FB"
+primaryColor = "#5B82BC"
+
+

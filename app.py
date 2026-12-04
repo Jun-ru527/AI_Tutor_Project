@@ -623,7 +623,7 @@ def render_pie(summary: pd.DataFrame, title: str) -> None:
             .mark_arc(innerRadius=55)
             .encode(
                 theta=alt.Theta("金额:Q"),
-                color=alt.Color("分类:N", scale=alt.Scale(scheme="category10")),
+                color=alt.Color("分类:N"),
                 tooltip=["分类:N", alt.Tooltip("金额:Q", format=".2f")],
             )
             .properties(title=title)
@@ -1774,9 +1774,49 @@ def hide_dev_toolbar() -> None:
     )
 
 
+def apply_glass_skin() -> None:
+    """外观：在主题配色之上追加一层「浅蓝玻璃」质感。
+
+    只改观感，不改任何组件、逻辑或数据；删掉这个函数调用即回到纯色主题。
+    依赖 Streamlit 的 data-testid，版本已钉在 requirements.txt（1.67.0）。
+    """
+    st.markdown(
+        """<style>
+        /* 背景：两团柔和的光晕（左上、右下），中间保持近白，文字不会被糊 */
+        [data-testid="stAppViewContainer"] {
+            background:
+                radial-gradient(at 0% 0%, #E8F2FE 0%, rgba(232, 242, 254, 0) 55%),
+                radial-gradient(at 100% 100%, #EFF7FF 0%, rgba(239, 247, 255, 0) 50%),
+                #FDFEFF;
+        }
+        /* 侧边栏：半透明 + 背景模糊 = 玻璃感 */
+        [data-testid="stSidebar"] {
+            background: rgba(255, 255, 255, 0.60);
+            backdrop-filter: blur(16px) saturate(140%);
+        }
+        /* 卡片 / 带边框容器：只加柔和投影，不铺底色（铺了会把文字糊掉） */
+        [data-testid="stVerticalBlockBorderWrapper"] {
+            border-radius: 18px;
+            box-shadow: 0 10px 30px rgba(91, 130, 188, 0.10);
+        }
+        /* 主按钮：轻微渐变 + 投影，像一颗有厚度的小胶囊 */
+        [data-testid="stBaseButton-primary"] {
+            background: linear-gradient(180deg, #6E93C9 0%, #5B82BC 100%);
+            box-shadow: 0 6px 16px rgba(91, 130, 188, 0.28);
+        }
+        /* 指标数字：留一点光晕，让「¥ 2,866.50」浮起来 */
+        [data-testid="stMetricValue"] {
+            text-shadow: 0 1px 0 rgba(255, 255, 255, 0.9);
+        }
+        </style>""",
+        unsafe_allow_html=True,
+    )
+
+
 def main() -> None:
     st.set_page_config(page_title="个人记账与消费分析 AI 助手", page_icon="¥", layout="wide")
     hide_dev_toolbar()
+    apply_glass_skin()
     init_state()
 
     st.title("个人记账与消费分析 AI 助手")

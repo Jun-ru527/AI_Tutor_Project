@@ -14,6 +14,10 @@
 |---|---|
 | ![账单明细](docs/screenshots/03-账单明细.png) | ![预算与提醒](docs/screenshots/04-预算与提醒.png) |
 
+| 月度趋势 | 本月洞察 |
+|---|---|
+| ![月度趋势](docs/screenshots/05-月度趋势.png) | ![本月洞察](docs/screenshots/06-本月洞察.png) |
+
 ## 目录结构
 
 ```
