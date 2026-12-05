@@ -18,6 +18,18 @@
 |---|---|
 | ![月度趋势](docs/screenshots/05-月度趋势.png) | ![本月洞察](docs/screenshots/06-本月洞察.png) |
 
+## 交付材料索引
+
+| 材料 | 位置 |
+|---|---|
+| 答辩演示 PPT | [`docs/答辩PPT.pdf`](docs/答辩PPT.pdf) |
+| 项目文档（提示词模块：方案设计 / 踩的坑 / 未完成） | [`docs/PROMPT_DESIGN.md`](docs/PROMPT_DESIGN.md) |
+| Docker 使用说明 | [`docs/DOCKER.md`](docs/DOCKER.md) |
+| 接口契约（字段、返回形状、拒答规则） | [`docs/接口约定.md`](docs/接口约定.md) |
+| 界面截图 | `docs/screenshots/` |
+| 提示词模块说明 | [`PROMPT_MODULE.md`](PROMPT_MODULE.md) |
+| 测试说明 | [`TESTING.md`](TESTING.md) |
+
 ## 目录结构
 
 ```
