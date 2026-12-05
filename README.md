@@ -53,8 +53,9 @@
 
 | 材料 | 位置 |
 |---|---|
-| 答辩演示 PPT（Canva 导出原件，下载后打开） | [`docs/答辩PPT.pdf`](docs/答辩PPT.pdf) |
-| ↳ 16 页总览图（网页上直接看，不用下载） | [`docs/答辩PPT_总览.png`](docs/答辩PPT_总览.png) |
+| 答辩演示 PPT（**网页上直接翻页看**） | [`docs/ppt-pages/`](docs/ppt-pages/) 共 16 页 |
+| ↳ 原始文件（下载后打开，字体配色未改） | [`docs/答辩PPT.pdf`](docs/答辩PPT.pdf) |
+| ↳ 一页看全部 | [`docs/答辩PPT_总览.png`](docs/答辩PPT_总览.png) |
 | 项目文档（提示词模块：方案设计 / 踩的坑 / 未完成） | [`docs/PROMPT_DESIGN.md`](docs/PROMPT_DESIGN.md) |
 | Docker 使用说明 | [`docs/DOCKER.md`](docs/DOCKER.md) |
 | 接口契约（字段、返回形状、拒答规则） | [`docs/接口约定.md`](docs/接口约定.md) |
@@ -63,9 +64,9 @@
 | 提示词模块说明 | [`PROMPT_MODULE.md`](PROMPT_MODULE.md) |
 | 测试说明 | [`TESTING.md`](TESTING.md) |
 
-> PPT 是 Canva 导出的原始 PDF，字体与配色未做任何改动，下载后用任意阅读器打开即可。
-> 它内含大量透明图层，GitHub 的在线预览可能报 `Invalid PDF`（不影响下载与打开），
-> 因此另附一张 16 页总览图方便在网页上先看全貌。
+> `docs/答辩PPT.pdf` 是 Canva 导出的原始文件，字体与配色未做任何改动，下载即可用。
+> 它内含大量透明图层，GitHub 的在线预览打不开（不影响下载与打开），因此同一份内容
+> 另存为 `docs/ppt-pages/` 下的 16 张逐页图，浏览器里可以直接一页页翻。
 
 ## 目录结构
 
