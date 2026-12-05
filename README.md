@@ -53,21 +53,19 @@
 
 | 材料 | 位置 |
 |---|---|
-| 答辩演示 PPT（**推荐翻页看图**） | [`docs/ppt-pages/`](docs/ppt-pages/) 共 16 张 |
-| ↳ 一页看全部 | [`docs/答辩PPT_总览.png`](docs/答辩PPT_总览.png) |
-| ↳ PDF（下载后打开；网页预览受 GitHub 限制） | [`docs/答辩PPT.pdf`](docs/答辩PPT.pdf) |
-| ↳ 同上的精简版（约 0.65 MB） | [`docs/答辩PPT_精简版.pdf`](docs/答辩PPT_精简版.pdf) |
-| ↳ 矢量原版（文字可选中、放大最清晰） | [`docs/答辩PPT_原始矢量版.pdf`](docs/答辩PPT_原始矢量版.pdf) |
+| 答辩演示 PPT（Canva 导出原件，下载后打开） | [`docs/答辩PPT.pdf`](docs/答辩PPT.pdf) |
+| ↳ 16 页总览图（网页上直接看，不用下载） | [`docs/答辩PPT_总览.png`](docs/答辩PPT_总览.png) |
 | 项目文档（提示词模块：方案设计 / 踩的坑 / 未完成） | [`docs/PROMPT_DESIGN.md`](docs/PROMPT_DESIGN.md) |
 | Docker 使用说明 | [`docs/DOCKER.md`](docs/DOCKER.md) |
 | 接口契约（字段、返回形状、拒答规则） | [`docs/接口约定.md`](docs/接口约定.md) |
+| 架构图 | [`docs/架构图.png`](docs/架构图.png) |
 | 界面截图 | `docs/screenshots/` |
 | 提示词模块说明 | [`PROMPT_MODULE.md`](PROMPT_MODULE.md) |
 | 测试说明 | [`TESTING.md`](TESTING.md) |
 
-> PPT 为什么有四个版本：Canva 导出的 PDF 内含大量透明图层，GitHub 的在线预览会报
-> `Invalid PDF`（文件本身可正常下载打开）。因此另存了每页转图片的 `ppt-pages/` 与总览图，
-> 保证在网页上能直接看到全部内容；PDF 三个版本只用于下载后播放。
+> PPT 是 Canva 导出的原始 PDF，字体与配色未做任何改动，下载后用任意阅读器打开即可。
+> 它内含大量透明图层，GitHub 的在线预览可能报 `Invalid PDF`（不影响下载与打开），
+> 因此另附一张 16 页总览图方便在网页上先看全貌。
 
 ## 目录结构
 
