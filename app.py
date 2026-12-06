@@ -1770,14 +1770,26 @@ def import_demo_to_db() -> tuple[int, int, int]:
 
 
 def hide_dev_toolbar() -> None:
-    """T5 兜底：即使 .streamlit/config.toml 没被打包进镜像，也隐藏开发机工具栏。"""
+    """T5 兜底：即使 .streamlit/config.toml 没被打包进镜像，也隐藏开发机工具栏。
+
+    注意：不要用 header { visibility: hidden }——侧边栏的「展开」按钮就在 header 里，
+    一起藏掉的话，一旦侧边栏被折叠（窗口变窄时会自动折叠），用户就没有任何入口能打开它，
+    表现为「侧边栏消失、页面只剩正文」。所以这里只藏工具栏本身，并显式保证
+    「侧边栏展开按钮」可见。
+    """
     st.markdown(
         """<style>
         [data-testid="stToolbar"] { display: none !important; }
         #MainMenu { visibility: hidden !important; }
         footer { visibility: hidden !important; }
-        header { visibility: hidden !important; }
+        [data-testid="stDecoration"] { display: none !important; }
         [data-testid="stStatusWidget"] { display: none !important; }
+        /* 侧边栏折叠后，展开按钮必须能看见，否则侧边栏再也打不开 */
+        [data-testid="stExpandSidebarButton"] {
+            visibility: visible !important;
+            opacity: 1 !important;
+            z-index: 1000;
+        }
         </style>""",
         unsafe_allow_html=True,
     )

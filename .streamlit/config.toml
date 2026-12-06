@@ -1,4 +1,7 @@
 [client]
+# 侧边栏默认展开：窗口变窄时 Streamlit 会自动折叠，折叠后展开按钮不显眼，
+# 容易让人以为「侧边栏没了」。这里固定为展开。
+initial_sidebar_state = "expanded"
 # T5：隐藏右上角 Deploy / Rerun 等开发机控件
 toolbarMode = "minimal"
 
