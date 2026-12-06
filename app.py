@@ -1790,6 +1790,14 @@ def hide_dev_toolbar() -> None:
             opacity: 1 !important;
             z-index: 1000;
         }
+        /* 演示场景：把侧边栏钉死为展开，避免浏览器记住「已折叠」后找不到入口 */
+        [data-testid="stSidebar"] {
+            min-width: 265px !important;
+            transform: none !important;
+            margin-left: 0 !important;
+            visibility: visible !important;
+        }
+        [data-testid="stSidebarCollapseButton"] { display: none !important; }
         </style>""",
         unsafe_allow_html=True,
     )

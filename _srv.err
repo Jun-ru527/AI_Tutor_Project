@@ -1,2 +1,2 @@
-2026-12-06 17:02:07.231 "client.initial_sidebar_state" is not a valid config option. If you previously had this config option set, it may have been removed.
-2026-12-06 17:02:08.041 Uvicorn server started on 127.0.0.1:8502
+2026-12-06 17:07:38.130 "client.initial_sidebar_state" is not a valid config option. If you previously had this config option set, it may have been removed.
+2026-12-06 17:07:38.936 Uvicorn server started on 127.0.0.1:8502
